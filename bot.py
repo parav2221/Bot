@@ -12,17 +12,17 @@ from flask import Flask
 # ==========================================
 BOT_TOKEN = '8984233377:AAEWF996LcfMoyegoF9jArYXfBgBdZPHKjE'
 GMAIL_USER = 'paravkashyap296@gmail.com' 
-GMAIL_APP_PASSWORD = 'jbeecactejyjzrad' # Bina space ke
+GMAIL_APP_PASSWORD = 'jbeecactejyjzrad' 
 ADMIN_CHAT_ID = '7899590100' 
-
-# Admin ka QR Code
-QR_CODE_IMAGE = "https://i.ibb.co/6PZqX9M/binance-qr.png" 
 
 # ==========================================
 # BOT START
 # ==========================================
 bot = telebot.TeleBot(BOT_TOKEN)
 user_data = {}
+
+# QR Code ki file id yahan save hogi (Temporary memory)
+QR_FILE_ID = None 
 
 # 1. START COMMAND AUR PAY BUTTON
 @bot.message_handler(commands=['start'])
@@ -32,12 +32,41 @@ def send_welcome(message):
     markup.add(pay_btn)
     bot.send_message(message.chat.id, "Welcome! Niche diye gaye button par click karke payment karein:", reply_markup=markup)
 
-# 2. QR CODE SHOW KARNA AUR VERIFY BUTTON
+# ==========================================
+# ADMIN COMMAND: QR CODE SET KARNE KE LIYE
+# ==========================================
+@bot.message_handler(commands=['admin'])
+def admin_panel(message):
+    if str(message.chat.id) != str(ADMIN_CHAT_ID):
+        bot.reply_to(message, "❌ Aap admin nahi hain!")
+        return
+    
+    msg = bot.reply_to(message, "📸 Kripya apna naya QR Code photo ke roop mein bhejein:")
+    bot.register_next_step_handler(msg, save_qr_code)
+
+def save_qr_code(message):
+    global QR_FILE_ID
+    if message.photo:
+        # Sabse badi quality wali photo ki ID save karein
+        QR_FILE_ID = message.photo[-1].file_id
+        bot.reply_to(message, "✅ QR Code successfully set ho gaya hai! Ab users ko yahi photo dikhegi.")
+    else:
+        bot.reply_to(message, "❌ Aapne photo nahi bheji. Kripya /admin karke dobara try karein.")
+
+# ==========================================
+# 2. QR CODE SHOW KARNA
+# ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "show_qr")
 def show_qr(call):
     chat_id = call.message.chat.id
+    
+    if not QR_FILE_ID:
+        bot.send_message(chat_id, "⚠️ Admin ne abhi tak QR Code set nahi kiya hai. Kripya thodi der baad try karein.")
+        return
+
     try:
-        bot.send_photo(chat_id, QR_CODE_IMAGE, caption="📸 Upar diye gaye QR Code ko scan karein aur payment karein.\n\nPayment karne ke baad niche 'Verify Payment' par click karein.")
+        # File ID se photo bhejna sabse fast aur error-free hota hai
+        bot.send_photo(chat_id, QR_FILE_ID, caption="📸 Upar diye gaye QR Code ko scan karein aur payment karein.\n\nPayment karne ke baad niche 'Verify Payment' par click karein.")
         
         markup = InlineKeyboardMarkup()
         verify_btn = InlineKeyboardButton("✅ Verify Payment", callback_data="start_verify")
@@ -47,7 +76,9 @@ def show_qr(call):
     except Exception as e:
         bot.send_message(chat_id, f"Photo bhejne me error aaya: {e}")
 
+# ==========================================
 # 3. VERIFY PROCESS START (Amount Puchna)
+# ==========================================
 @bot.callback_query_handler(func=lambda call: call.data == "start_verify")
 def ask_amount(call):
     chat_id = call.message.chat.id
@@ -66,7 +97,9 @@ def ask_sender(message):
     msg = bot.send_message(chat_id, "👤 Aapka 'From' name kya tha jisse aapne payment kiya? (jaise: User-71171):")
     bot.register_next_step_handler(msg, process_verification)
 
+# ==========================================
 # 4. EMAIL SE VERIFY KARNA
+# ==========================================
 def process_verification(message):
     chat_id = message.chat.id
     sender_name = message.text.strip()
@@ -90,7 +123,9 @@ def process_verification(message):
     if chat_id in user_data:
         del user_data[chat_id]
 
+# ==========================================
 # 5. GMAIL PADHNE KA FUNCTION
+# ==========================================
 def check_binance_email(expected_amount, expected_sender):
     try:
         mail = imaplib.IMAP4_SSL("imap.gmail.com")
@@ -151,10 +186,8 @@ def run_bot():
     bot.infinity_polling()
 
 if __name__ == "__main__":
-    # 1. Bot ko alag thread mein start karein
     t = threading.Thread(target=run_bot)
     t.start()
     
-    # 2. Render ke liye dummy web server start karein
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port)
